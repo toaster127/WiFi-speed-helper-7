@@ -1,9 +1,14 @@
+const JSONBIN_BIN_ID = "6b1702769ae09061bb9e5124";
+const JSONBIN_API_KEY = "$2a$10$vMwAyJnctgGlJrIvyEDi2u9z0yzMWsVoH9xyNvB2h2zu.4vHiFl/G";
+const JSONBIN_URL = `https://api.jsonbin.io/v3/b/${JSONBIN_BIN_ID}`;
+
 const clientId = "u_" + Math.random().toString(36).slice(2, 9);
 const localChannel = new BroadcastChannel("netpulse_audio_bus");
 
 let socket = null;
 let audioCtx = null;
 let nodes = [];
+let lastSeenCmdId = 0;
 
 function unlockAudio() {
   if (!audioCtx) {
@@ -107,47 +112,104 @@ function handleIncoming(msg) {
 
 localChannel.onmessage = (e) => handleIncoming(e.data);
 
+async function publishSound(soundName) {
+  unlockAudio();
+  const cmdId = Date.now();
+  lastSeenCmdId = cmdId;
+
+  const playSelf = document.getElementById("playSelf")?.checked;
+  if (playSelf) {
+    playSound(soundName);
+  }
+
+  const payload = {
+    type: "sound",
+    name: soundName,
+    cmdId,
+    sender: clientId
+  };
+
+  localChannel.postMessage(payload);
+
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify(payload));
+  }
+
+  try {
+    const res = await fetch(JSONBIN_URL, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Master-Key": JSONBIN_API_KEY
+      },
+      body: JSON.stringify(payload)
+    });
+
+    if (!res.ok) {
+      console.error("JSONBin update failed:", res.status);
+    }
+  } catch (err) {
+    console.error("Failed to publish sound:", err);
+  }
+}
+
+async function pollJsonBin() {
+  try {
+    const res = await fetch(`${JSONBIN_URL}/latest?t=${Date.now()}`, {
+      cache: "no-store",
+      headers: {
+        "X-Master-Key": JSONBIN_API_KEY
+      }
+    });
+    if (!res.ok) return;
+
+    const json = await res.json();
+    const data = json.record || json;
+
+    if (
+      data &&
+      typeof data.cmdId === "number" &&
+      data.cmdId > 0 &&
+      data.cmdId > lastSeenCmdId &&
+      data.sender !== clientId &&
+      data.name
+    ) {
+      lastSeenCmdId = data.cmdId;
+      playSound(data.name);
+    }
+  } catch (_) {
+    // Ignore transient network errors while polling
+  }
+}
+
+setInterval(pollJsonBin, 2000);
+
 function connectSocket(url) {
   const stateEl = document.getElementById("connState");
   const dotEl = document.getElementById("statusDot");
   if (!url) return;
 
   if (socket) socket.close();
-  stateEl.textContent = "Connecting...";
+  if (stateEl) stateEl.textContent = "Connecting...";
 
   socket = new WebSocket(url);
   socket.onopen = () => {
-    stateEl.textContent = "Connected — broadcasting to other devices";
-    dotEl.classList.add("live");
+    if (stateEl) stateEl.textContent = "Connected — broadcasting to other devices";
+    if (dotEl) dotEl.classList.add("live");
   };
   socket.onclose = () => {
-    stateEl.textContent = "Disconnected";
-    dotEl.classList.remove("live");
+    if (stateEl) stateEl.textContent = "Disconnected";
+    if (dotEl) dotEl.classList.remove("live");
   };
   socket.onerror = () => {
-    stateEl.textContent = "Connection failed";
-    dotEl.classList.remove("live");
+    if (stateEl) stateEl.textContent = "Connection failed";
+    if (dotEl) dotEl.classList.remove("live");
   };
   socket.onmessage = (event) => {
     try {
       handleIncoming(JSON.parse(event.data));
     } catch (_) {}
   };
-}
-
-function sendToOthers(soundName) {
-  unlockAudio();
-  const playSelf = document.getElementById("playSelf").checked;
-  if (playSelf) {
-    playSound(soundName);
-  }
-
-  const payload = { type: "sound", name: soundName, sender: clientId };
-  localChannel.postMessage(payload);
-
-  if (socket && socket.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify(payload));
-  }
 }
 
 // UI Events
@@ -169,7 +231,7 @@ document.getElementById("connectBtn").onclick = () => {
 };
 
 document.querySelectorAll(".fx-btn").forEach((btn) => {
-  btn.onclick = () => sendToOthers(btn.dataset.sound);
+  btn.onclick = () => publishSound(btn.dataset.sound);
 });
 
 document.getElementById("testBtn").onclick = () => {
