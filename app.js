@@ -1,18 +1,13 @@
-const JSONBIN_BIN_ID = "6b1702769ae09061bb9e5124";
-const JSONBIN_API_KEY = "$2a$10$vMwAyJnctgGlJrIvyEDi2u9z0yzMWsVoH9xyNvB2h2zu.4vHiFl/G";
-const JSONBIN_URL = `https://api.jsonbin.io/v3/b/${JSONBIN_BIN_ID}`;
-
 const clientId = "u_" + Math.random().toString(36).slice(2, 9);
-const localChannel = new BroadcastChannel("netpulse_audio_bus");
+const channel = new BroadcastChannel("netpulse_audio_bus");
 
-let socket = null;
 let audioCtx = null;
-let nodes = [];
-let lastSeenCmdId = 0;
+let activeNodes = [];
 
 function unlockAudio() {
   if (!audioCtx) {
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AudioContextClass();
   }
   if (audioCtx.state === "suspended") {
     audioCtx.resume();
@@ -21,11 +16,11 @@ function unlockAudio() {
 }
 
 function stopSounds() {
-  nodes.forEach((n) => {
-    try { n.stop(); } catch (_) {}
-    try { n.disconnect(); } catch (_) {}
+  activeNodes.forEach((node) => {
+    try { node.stop(); } catch (_) {}
+    try { node.disconnect(); } catch (_) {}
   });
-  nodes = [];
+  activeNodes = [];
 }
 
 function playSound(name) {
@@ -35,61 +30,61 @@ function playSound(name) {
   }
 
   const ctx = unlockAudio();
-  const t = ctx.currentTime;
+  const now = ctx.currentTime;
 
   if (name === "horn") {
     [440, 554.37, 659.25].forEach((freq) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = "sawtooth";
-      osc.frequency.setValueAtTime(freq, t);
-      osc.frequency.linearRampToValueAtTime(freq * 1.06, t + 0.5);
-      gain.gain.setValueAtTime(0.25, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.75);
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.linearRampToValueAtTime(freq * 1.06, now + 0.5);
+      gain.gain.setValueAtTime(0.25, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
       osc.connect(gain).connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.76);
-      nodes.push(osc);
+      osc.start(now);
+      osc.stop(now + 0.76);
+      activeNodes.push(osc);
     });
   } else if (name === "siren") {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = "square";
-    osc.frequency.setValueAtTime(520, t);
-    osc.frequency.linearRampToValueAtTime(960, t + 0.45);
-    osc.frequency.linearRampToValueAtTime(520, t + 0.9);
-    gain.gain.setValueAtTime(0.22, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.92);
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.linearRampToValueAtTime(960, now + 0.45);
+    osc.frequency.linearRampToValueAtTime(520, now + 0.9);
+    gain.gain.setValueAtTime(0.22, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.92);
     osc.connect(gain).connect(ctx.destination);
-    osc.start(t);
-    osc.stop(t + 0.94);
-    nodes.push(osc);
+    osc.start(now);
+    osc.stop(now + 0.94);
+    activeNodes.push(osc);
   } else if (name === "buzz") {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = "sawtooth";
-    osc.frequency.setValueAtTime(145, t);
-    gain.gain.setValueAtTime(0.3, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+    osc.frequency.setValueAtTime(145, now);
+    gain.gain.setValueAtTime(0.3, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
     osc.connect(gain).connect(ctx.destination);
-    osc.start(t);
-    osc.stop(t + 0.46);
-    nodes.push(osc);
+    osc.start(now);
+    osc.stop(now + 0.46);
+    activeNodes.push(osc);
   } else if (name === "boom") {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = "sine";
-    osc.frequency.setValueAtTime(135, t);
-    osc.frequency.exponentialRampToValueAtTime(34, t + 0.8);
-    gain.gain.setValueAtTime(0.7, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.82);
+    osc.frequency.setValueAtTime(135, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + 0.8);
+    gain.gain.setValueAtTime(0.7, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.82);
     osc.connect(gain).connect(ctx.destination);
-    osc.start(t);
-    osc.stop(t + 0.84);
-    nodes.push(osc);
+    osc.start(now);
+    osc.stop(now + 0.84);
+    activeNodes.push(osc);
   } else if (name === "chirp") {
     for (let i = 0; i < 3; i++) {
-      const start = t + i * 0.14;
+      const start = now + i * 0.14;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = "triangle";
@@ -100,147 +95,73 @@ function playSound(name) {
       osc.connect(gain).connect(ctx.destination);
       osc.start(start);
       osc.stop(start + 0.1);
-      nodes.push(osc);
+      activeNodes.push(osc);
     }
   }
 }
 
-function handleIncoming(msg) {
-  if (!msg || msg.type !== "sound" || msg.sender === clientId) return;
-  playSound(msg.name);
-}
-
-localChannel.onmessage = (e) => handleIncoming(e.data);
-
-async function publishSound(soundName) {
+function triggerSound(soundName) {
   unlockAudio();
-  const cmdId = Date.now();
-  lastSeenCmdId = cmdId;
 
   const playSelf = document.getElementById("playSelf")?.checked;
   if (playSelf) {
     playSound(soundName);
   }
 
-  const payload = {
+  channel.postMessage({
     type: "sound",
     name: soundName,
-    cmdId,
     sender: clientId
-  };
-
-  localChannel.postMessage(payload);
-
-  if (socket && socket.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify(payload));
-  }
-
-  try {
-    const res = await fetch(JSONBIN_URL, {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Master-Key": JSONBIN_API_KEY
-      },
-      body: JSON.stringify(payload)
-    });
-
-    if (!res.ok) {
-      console.error("JSONBin update failed:", res.status);
-    }
-  } catch (err) {
-    console.error("Failed to publish sound:", err);
-  }
+  });
 }
 
-async function pollJsonBin() {
-  try {
-    const res = await fetch(`${JSONBIN_URL}/latest?t=${Date.now()}`, {
-      cache: "no-store",
-      headers: {
-        "X-Master-Key": JSONBIN_API_KEY
-      }
-    });
-    if (!res.ok) return;
+channel.onmessage = (event) => {
+  const msg = event.data;
+  if (!msg || msg.type !== "sound" || msg.sender === clientId) return;
+  playSound(msg.name);
+};
 
-    const json = await res.json();
-    const data = json.record || json;
-
-    if (
-      data &&
-      typeof data.cmdId === "number" &&
-      data.cmdId > 0 &&
-      data.cmdId > lastSeenCmdId &&
-      data.sender !== clientId &&
-      data.name
-    ) {
-      lastSeenCmdId = data.cmdId;
-      playSound(data.name);
-    }
-  } catch (_) {
-    // Ignore transient network errors while polling
-  }
-}
-
-setInterval(pollJsonBin, 2000);
-
-function connectSocket(url) {
-  const stateEl = document.getElementById("connState");
-  const dotEl = document.getElementById("statusDot");
-  if (!url) return;
-
-  if (socket) socket.close();
-  if (stateEl) stateEl.textContent = "Connecting...";
-
-  socket = new WebSocket(url);
-  socket.onopen = () => {
-    if (stateEl) stateEl.textContent = "Connected — broadcasting to other devices";
-    if (dotEl) dotEl.classList.add("live");
-  };
-  socket.onclose = () => {
-    if (stateEl) stateEl.textContent = "Disconnected";
-    if (dotEl) dotEl.classList.remove("live");
-  };
-  socket.onerror = () => {
-    if (stateEl) stateEl.textContent = "Connection failed";
-    if (dotEl) dotEl.classList.remove("live");
-  };
-  socket.onmessage = (event) => {
-    try {
-      handleIncoming(JSON.parse(event.data));
-    } catch (_) {}
-  };
-}
-
-// UI Events
+// Modal & Admin Controls
 const modal = document.getElementById("modal");
-document.getElementById("settingsBtn").onclick = () => modal.classList.add("open");
-document.getElementById("closeBtn").onclick = () => modal.classList.remove("open");
+const settingsBtn = document.getElementById("settingsBtn");
+const closeBtn = document.getElementById("closeBtn");
+const adminBtn = document.getElementById("adminBtn");
+const adminPanel = document.getElementById("adminPanel");
 
-document.getElementById("adminBtn").onclick = () => {
-  const pw = prompt("Admin password:");
-  if (pw === "toaster127") {
-    document.getElementById("adminPanel").classList.add("show");
-  } else if (pw !== null) {
-    alert("Wrong password");
-  }
-};
+if (settingsBtn && modal) {
+  settingsBtn.onclick = () => modal.classList.add("open");
+}
 
-document.getElementById("connectBtn").onclick = () => {
-  connectSocket(document.getElementById("wsUrl").value.trim());
-};
+if (closeBtn && modal) {
+  closeBtn.onclick = () => modal.classList.remove("open");
+}
+
+if (adminBtn && adminPanel) {
+  adminBtn.onclick = () => {
+    const pw = prompt("Admin password:");
+    if (pw === "toaster127") {
+      adminPanel.classList.add("show");
+    } else if (pw !== null) {
+      alert("Wrong password");
+    }
+  };
+}
 
 document.querySelectorAll(".fx-btn").forEach((btn) => {
-  btn.onclick = () => publishSound(btn.dataset.sound);
+  btn.onclick = () => triggerSound(btn.dataset.sound);
 });
 
-document.getElementById("testBtn").onclick = () => {
-  unlockAudio();
-  const status = document.getElementById("status");
-  const speed = document.getElementById("speed");
-  status.textContent = "Mbps — Testing Wi-Fi...";
-  setTimeout(() => {
-    speed.textContent = (Math.random() * 120 + 150).toFixed(1);
-    status.textContent = "Mbps — Connection good";
-  }, 550);
-};
+// Speed Test Button
+const testBtn = document.getElementById("testBtn");
+if (testBtn) {
+  testBtn.onclick = () => {
+    unlockAudio();
+    const status = document.getElementById("status");
+    const speed = document.getElementById("speed");
+    if (status) status.textContent = "Mbps — Testing Wi-Fi...";
+    setTimeout(() => {
+      if (speed) speed.textContent = (Math.random() * 120 + 150).toFixed(1);
+      if (status) status.textContent = "Mbps — Connection good";
+    }, 550);
+  };
+}
