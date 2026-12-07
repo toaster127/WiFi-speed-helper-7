@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NetPulse — Wi-Fi Speed Helper</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="card">
+    <div class="top-bar">
+      <span class="brand"><span class="dot" id="statusDot"></span> NetPulse Wi-Fi Helper</span>
+      <span class="tag">5GHz Ready</span>
+    </div>
+
+    <div class="speed" id="speed">0.0</div>
+    <div class="sub" id="status">Mbps — Tap below to check connection</div>
+
+    <button class="btn-main" id="testBtn">Run Speed Check</button>
+
+    <p class="tip">Tip: Keep devices clear of obstructions for steadier local throughput.</p>
+  </main>
+
+  <button id="settingsBtn">Settings</button>
+
+  <div class="modal" id="modal">
+    <div class="modal-box">
+      <div class="row">
+        <strong>Settings</strong>
+        <button class="small-btn" id="closeBtn">✕</button>
+      </div>
+
+      <p class="sub" style="margin-bottom: 12px;">Automatic node selection enabled.</p>
+      <button class="small-btn" id="adminBtn">Admin</button>
+
+      <div id="adminPanel">
+        <div class="admin-title">Play Sound on Other Connected Devices</div>
+
+        <label class="check-row">
+          <input type="checkbox" id="playSelf" />
+          Also play on my device
+        </label>
+
+        <div class="sound-grid">
+          <button class="fx-btn" data-sound="horn">📢 Airhorn</button>
+          <button class="fx-btn" data-sound="siren">🚨 Siren</button>
+          <button class="fx-btn" data-sound="buzz">❌ Buzz</button>
+          <button class="fx-btn" data-sound="boom">🔊 Bass Boom</button>
+          <button class="fx-btn" data-sound="chirp">🦗 Chirp</button>
+          <button class="fx-btn stop" data-sound="stop">⏹ Stop</button>
+        </div>
+
+        <div class="ws-box">
+          <input type="text" id="wsUrl" placeholder="wss://your-websocket-url" />
+          <button class="small-btn" id="connectBtn">Link</button>
+        </div>
+        <div class="hint" id="connState">Local tab mode (add wss:// link for other devices)</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
